@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>👻 Ghostty Theme Preview</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #0d1117; color: #c9d1d9; min-height: 100vh; }
+  .header { padding: 24px 32px; border-bottom: 1px solid #21262d; display: flex; align-items: center; gap: 16px; }
+  .header h1 { font-size: 24px; font-weight: 600; }
+  .header span { color: #8b949e; font-size: 14px; }
+  .search-bar { padding: 16px 32px; position: sticky; top: 0; background: #0d1117; z-index: 10; border-bottom: 1px solid #21262d; }
+  .search-bar input { width: 100%; padding: 10px 16px; background: #161b22; border: 1px solid #30363d; border-radius: 6px; color: #c9d1d9; font-size: 14px; outline: none; }
+  .search-bar input:focus { border-color: #58a6ff; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; padding: 24px 32px; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; overflow: hidden; cursor: pointer; transition: border-color 0.15s; }
+  .card:hover { border-color: #58a6ff; }
+  .card.active { border-color: #58a6ff; box-shadow: 0 0 0 1px #58a6ff; }
+  .card-header { padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #21262d; }
+  .card-header h3 { font-size: 13px; font-weight: 500; font-family: 'SF Mono', 'Fira Code', monospace; }
+  .card-header .dots { display: flex; gap: 6px; }
+  .card-header .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .terminal { font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.5; padding: 14px; min-height: 160px; }
+  .palette { display: flex; gap: 2px; padding: 8px 14px; border-top: 1px solid #21262d; }
+  .palette .swatch { flex: 1; height: 16px; border-radius: 2px; }
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 100; align-items: center; justify-content: center; }
+  .modal-overlay.show { display: flex; }
+  .modal { background: #161b22; border: 1px solid #30363d; border-radius: 12px; width: 600px; max-width: 90vw; max-height: 85vh; overflow: auto; }
+  .modal-header { padding: 16px 20px; border-bottom: 1px solid #21262d; display: flex; justify-content: space-between; align-items: center; }
+  .modal-header h2 { font-size: 18px; }
+  .modal-header button { background: none; border: none; color: #8b949e; cursor: pointer; font-size: 20px; }
+  .modal-body { padding: 20px; }
+  .modal pre { background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 14px; font-size: 12px; overflow-x: auto; white-space: pre; }
+  .modal .copy-btn { margin-top: 12px; padding: 8px 16px; background: #238636; border: none; border-radius: 6px; color: white; cursor: pointer; font-size: 13px; }
+  .modal .copy-btn:hover { background: #2ea043; }
+  .loading { text-align: center; padding: 60px; color: #8b949e; }
+  .count { padding: 4px 10px; background: #21262d; border-radius: 12px; font-size: 12px; color: #8b949e; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>👻 Ghostty Theme Preview</h1>
+  <span class="count" id="count">Loading...</span>
+  <span style="margin-left:auto; color:#8b949e; font-size:12px">
+    Themes from <a href="https://github.com/mbadolato/iTerm2-Color-Schemes/tree/master/ghostty" style="color:#58a6ff">iTerm2-Color-Schemes</a>
+  </span>
+</div>
+
+<div class="search-bar">
+  <input type="text" id="search" placeholder="Search 463 themes..." autofocus>
+</div>
+
+<div class="grid" id="grid">
+  <div class="loading">Loading themes...</div>
+</div>
+
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="modal-title">Theme</h2>
+      <button onclick="closeModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <pre id="modal-config"></pre>
+      <button class="copy-btn" onclick="copyConfig()">📋 Copy to clipboard</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SAMPLE = [
+  { color: 'fg', text: '$ neofetch' },
+  { color: 'green', text: '       .--.         user@ghostty' },
+  { color: 'blue', text: '      |o_o |        OS: Ghostty Linux' },
+  { color: 'yellow', text: '      |:_/ |        Shell: bash 5.2' },
+  { color: 'red', text: '     //   \\ \\       Terminal: ghostty' },
+  { color: 'purple', text: '    (|     | )      CPU: Zig 0.14' },
+  { color: 'cyan', text: "   /'\\_   _/`\\      Memory: 256MB" },
+  { color: 'fg-dim', text: '   \\___)=(___/' },
+]
+
+function parseTheme(raw) {
+  const t = { bg: '#1e1e2e', fg: '#cdd6f4', palette: {} }
+  for (const line of raw.split('\n')) {
+    const l = line.trim()
+    if (!l || l.startsWith('#')) continue
+    const eq = l.indexOf('=')
+    if (eq === -1) continue
+    const k = l.slice(0, eq).trim(), v = l.slice(eq + 1).trim()
+    if (k === 'background') t.bg = v.startsWith('#') ? v : '#' + v
+    else if (k === 'foreground') t.fg = v.startsWith('#') ? v : '#' + v
+    else if (k === 'cursor-color') t.cursor = v.startsWith('#') ? v : '#' + v
+    else if (k === 'selection-background') t.selBg = v.startsWith('#') ? v : '#' + v
+    else if (k === 'palette') {
+      const peq = v.indexOf('=')
+      if (peq !== -1) {
+        const idx = parseInt(v.slice(0, peq))
+        const c = v.slice(peq + 1).trim()
+        t.palette[idx] = c.startsWith('#') ? c : '#' + c
+      }
+    }
+  }
+  return t
+}
+
+function colorForType(t, type) {
+  switch (type) {
+    case 'fg': return t.fg
+    case 'fg-dim': return t.palette[8] || mix(t.fg, t.bg, 0.5)
+    case 'red': return t.palette[1] || '#ff5555'
+    case 'green': return t.palette[2] || '#50fa7b'
+    case 'yellow': return t.palette[3] || '#f1fa8c'
+    case 'blue': return t.palette[4] || '#bd93f9'
+    case 'purple': return t.palette[5] || '#ff79c6'
+    case 'cyan': return t.palette[6] || '#8be9fd'
+    default: return t.fg
+  }
+}
+
+function mix(h1, h2, r) {
+  const p = (h, o) => parseInt(h.slice(o, o + 2), 16) || 0
+  const c = (a, b) => Math.round(a + (b - a) * r).toString(16).padStart(2, '0')
+  return '#' + c(p(h1,1),p(h2,1)) + c(p(h1,3),p(h2,3)) + c(p(h1,5),p(h2,5))
+}
+
+function renderCard(name, raw) {
+  const t = parseTheme(raw)
+  const card = document.createElement('div')
+  card.className = 'card'
+  card.dataset.name = name.toLowerCase()
+  card.onclick = () => showModal(name, raw)
+
+  const dotColors = [t.palette[1]||'#ff5f56', t.palette[3]||'#ffbd2e', t.palette[2]||'#27c93f']
+
+  card.innerHTML = `
+    <div class="card-header" style="background:${mix(t.bg,'#000000',0.2)}">
+      <div class="dots">${dotColors.map(c=>`<div class="dot" style="background:${c}"></div>`).join('')}</div>
+      <h3 style="color:${t.fg}">${name}</h3>
+    </div>
+    <div class="terminal" style="background:${t.bg}">
+      ${SAMPLE.map(s => `<div style="color:${colorForType(t, s.color)}">${esc(s.text)}</div>`).join('')}
+    </div>
+    <div class="palette">
+      ${[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15].map(i =>
+        `<div class="swatch" style="background:${t.palette[i]||'#333'}"></div>`
+      ).join('')}
+    </div>
+  `
+  return card
+}
+
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+
+let allThemes = []
+
+async function loadThemes() {
+  try {
+    const resp = await fetch('https://api.github.com/repos/mbadolato/iTerm2-Color-Schemes/contents/ghostty')
+    const files = await resp.json()
+    document.getElementById('count').textContent = `${files.length} themes`
+
+    // Load themes in batches
+    const grid = document.getElementById('grid')
+    grid.innerHTML = ''
+
+    const batchSize = 20
+    for (let i = 0; i < files.length; i += batchSize) {
+      const batch = files.slice(i, i + batchSize)
+      const results = await Promise.all(
+        batch.map(async f => {
+          try {
+            const r = await fetch(f.download_url)
+            const raw = await r.text()
+            return { name: f.name, raw }
+          } catch { return null }
+        })
+      )
+
+      for (const t of results) {
+        if (!t) continue
+        allThemes.push(t)
+        grid.appendChild(renderCard(t.name, t.raw))
+      }
+    }
+  } catch (err) {
+    document.getElementById('grid').innerHTML = `<div class="loading">Error loading themes: ${err.message}<br>GitHub API rate limit? Try again in a minute.</div>`
+  }
+}
+
+function showModal(name, raw) {
+  document.getElementById('modal-title').textContent = '👻 ' + name
+  document.getElementById('modal-config').textContent = raw.trim()
+  document.getElementById('modal').classList.add('show')
+  document.getElementById('modal').dataset.raw = raw
+}
+
+function closeModal() {
+  document.getElementById('modal').classList.remove('show')
+}
+
+async function copyConfig() {
+  const raw = document.getElementById('modal').dataset.raw
+  await navigator.clipboard.writeText(raw.trim())
+  const btn = document.querySelector('.copy-btn')
+  btn.textContent = '✓ Copied!'
+  setTimeout(() => btn.textContent = '📋 Copy to clipboard', 2000)
+}
+
+document.getElementById('modal').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal')) closeModal()
+})
+
+document.getElementById('search').addEventListener('input', e => {
+  const q = e.target.value.toLowerCase()
+  const cards = document.querySelectorAll('.card')
+  let visible = 0
+  cards.forEach(c => {
+    const match = c.dataset.name.includes(q)
+    c.style.display = match ? '' : 'none'
+    if (match) visible++
+  })
+  document.getElementById('count').textContent = q ? `${visible} of ${allThemes.length}` : `${allThemes.length} themes`
+})
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal()
+})
+
+loadThemes()
+</script>
+</body>
+</html>
